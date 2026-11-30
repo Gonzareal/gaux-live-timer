@@ -76,7 +76,7 @@ class Model:
             return
         front_live = self.last_front_live if front == "self" else front == "live"
         counting = not self.manual and front_live and idle < LIMIT
-        if front == "live" and self.auto:
+        if self.auto:                      # se lee del DAW aunque no esté al frente
             n = L.project_from_title(title)
             if n != self.detected:
                 self.detected = n
