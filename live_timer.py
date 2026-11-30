@@ -4013,6 +4013,8 @@ class GauxTimer:
         if name:
             name = self.data.get("alias", {}).get(name.lower(), name)
         if name != self.detected:
+            if FROZEN:                                  # para el registro (soporte y pruebas)
+                print(f"proyecto: {name or '-'} · título «{t[:80]}»")
             self.detected = name
             if name:
                 self.project_rec(name)
@@ -4113,8 +4115,10 @@ class GauxTimer:
             else:
                 self.state, self.counting = "sesion", True
 
-            if self.front == "live":
-                self._detect_project()
+            # el proyecto se lee del DAW aunque el timer (o Ajustes, Proyectos…) esté al frente:
+            # al mostrarse, macOS puede dejar al timer como app activa y antes eso congelaba
+            # la detección en el primer proyecto de la sesión
+            self._detect_project()
             if self.counting:
                 brk = self.conf["autonomo"]["break_min"] * 60
                 if self.last_count_v is not None and self.vclock - self.last_count_v >= brk:

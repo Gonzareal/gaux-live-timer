@@ -1163,6 +1163,8 @@ def test_cambiar_de_proyecto_en_la_misma_sesion(fakes):
     a.quit()
     s = after["sesiones"][-1]
     print("sesión:", s)
+    print("registro:", "\n".join(x for x in new_log(since).splitlines()
+                                  if x.startswith(("proyecto:", "aviso", "vista:")))[-3000:])
     pj = s["proyectos"]
     for x in ("AG REMIX BLOODLINE", "CRAZY SYNTHS", "HYPE+"):
         assert x in pj, f"no anotó «{x}»: {pj}"

@@ -124,3 +124,23 @@ def test_dialogo_de_permiso_para_proyectos(fresh):
     assert any("detectar el proyecto" in t for t in texts)
     assert any("Accesibilidad" in t for t in texts)
     w.destroy()
+
+
+def test_cambio_de_proyecto_con_el_timer_al_frente(fresh):
+    """En Mac el timer puede quedar como app activa al mostrarse (o mientras usas Ajustes):
+    igual tiene que ver que cambiaste de proyecto en el DAW."""
+    app = fresh
+    title(app, "AG REMIX BLOODLINE")
+    open_daw(app)
+    step(app, 60)
+    OS.front = "self"
+    step(app, 5)
+    assert app.counting
+    title(app, "CRAZY SYNTHS")
+    step(app, 60)
+    title(app, "HYPE+")
+    step(app, 60)
+    pj = app.session_proj
+    assert pj["AG REMIX BLOODLINE"] == pytest.approx(65, abs=3)
+    assert pj["CRAZY SYNTHS"] == pytest.approx(60, abs=3)
+    assert pj["HYPE+"] == pytest.approx(60, abs=3)
