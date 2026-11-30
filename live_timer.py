@@ -891,9 +891,72 @@ elif SYSTEM == "Darwin":
             _CF.CFRelease(arr)
         return rect, best
 
+    def _ax_title_of(win):
+        """Título de una ventana por Accesibilidad. Si el título no trae un nombre de proyecto,
+        se usa el archivo que la ventana tiene abierto (AXDocument), p. ej. …/HYPE+.als."""
+        t = (_ax_value(win, "AXTitle") or "").strip()
+        if t and project_from_title(t):
+            return t
+        doc = _ax_value(win, "AXDocument") or ""
+        if doc:
+            from urllib.parse import unquote
+            base = unquote(doc.rstrip("/").rsplit("/", 1)[-1])
+            if base and project_from_title(base):
+                return base
+        return t
+
+    def ax_daw_title(pid):
+        """Título de la ventana principal del DAW leído por Accesibilidad (el mismo permiso de
+        Top Live). None si no hay permiso o no se pudo preguntar; '' si no tiene título."""
+        if not _AX_OK or not pid:
+            return None
+        app = _AX.AXUIElementCreateApplication(int(pid))
+        if not app:
+            return None
+        try:
+            _AX.AXUIElementSetMessagingTimeout(app, 0.25)   # nunca frenar al DAW
+            for attr in ("AXMainWindow", "AXFocusedWindow"):
+                win = _ax_get(app, attr)
+                if not win:
+                    continue
+                try:
+                    # las ventanas de plugins son paneles flotantes: esas no
+                    if _ax_value(win, "AXSubrole") in (None, "AXStandardWindow"):
+                        t = _ax_title_of(win)
+                        if t:
+                            return t
+                finally:
+                    _CF.CFRelease(win)
+        except Exception:
+            return None
+        finally:
+            _CF.CFRelease(app)
+        try:                                   # sin ventana principal: la más grande
+            wins = _ax_windows(pid)
+        except Exception:
+            return None
+        try:
+            best = ""
+            for el, _, _, w, h in sorted(wins, key=lambda v: -v[3] * v[4]):
+                if _ax_value(el, "AXSubrole") in (None, "AXStandardWindow"):
+                    best = _ax_title_of(el)
+                    break
+            return best
+        finally:
+            for el, *_ in wins:
+                _CF.CFRelease(el)
+
     def daw_window_title(pid):
-        """Título de la ventana más grande del DAW. '' si macOS no deja leerlo."""
-        return _daw_window(pid, True)[1]
+        """Título de la ventana principal del DAW. Primero por Accesibilidad (el permiso de
+        Top Live, que el instalador ya pide); si no, del servidor de ventanas (pide Grabación
+        de pantalla). '' si macOS no deja leerlo de ninguna forma."""
+        t = ax_daw_title(pid) if mac_ax_trusted() else None
+        if t:
+            return t
+        cg = _daw_window(pid, True)[1]
+        if cg:
+            return cg
+        return t if t is not None else cg
 
     def daw_window_bounds(pid):
         """(x, y, ancho, alto) de la ventana principal del DAW (en pantalla), o None."""
@@ -1356,6 +1419,15 @@ PERMISO_MAC = ("Top Live mueve la ventana de tu DAW, y macOS solo deja hacerlo c
                "3.  Vuelve aquí y toca «Probar de nuevo».\n\n"
                "Si ya estaba activado y aun así no funciona (pasa después de actualizar el "
                "timer), selecciónalo, quítalo con el botón − y actívalo de nuevo.")
+PERMISO_PROYECTOS = (
+    "Para saber en qué proyecto trabajas (y repartir el tiempo cuando cambias de uno a otro), "
+    "el timer lee el nombre del proyecto en la ventana de tu DAW. macOS solo lo deja con el "
+    "permiso de Accesibilidad, el mismo de Top Live (se da una sola vez):\n\n"
+    "1.  Toca «Abrir Accesibilidad».\n"
+    f"2.  En la lista, activa el interruptor de «{HOST_APP}». Si no aparece, toca + "
+    "y elígelo en Aplicaciones.\n"
+    "3.  Vuelve aquí y toca «Probar de nuevo».\n\n"
+    "Mientras tanto, el tiempo se suma al proyecto que elijas a mano en el menú.")
 AX_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 
@@ -2797,6 +2869,9 @@ class GauxTimer:
         tail = f" · {fmt_short(tot)}" + (" · auto" if auto and not self.brand else "")
         if self.brand and auto:
             tail += " · AUTO"
+        if (self.conf.get("proyecto_auto", True) and self.title_seen is False
+                and SYSTEM == "Darwin"):                # no puede leer el proyecto: decirlo
+            tail += " · SIN PERMISO" if self.brand else " · sin permiso"
         head = "▸ "
         # si el espacio es poco, primero se suelta "AUTO", luego el total: el nombre manda
         tails = [tail, f" · {fmt_short(tot)}", ""]
@@ -3924,7 +3999,16 @@ class GauxTimer:
         t = daw_window_title(LIVE_PID[0])
         if t is None:
             return
+        was = self.title_seen
         self.title_seen = bool(t)
+        if was != self.title_seen:
+            self.refresh_text()
+        if not t:
+            self._title_miss = getattr(self, "_title_miss", 0) + 1
+            if self._title_miss == 2:                  # ~6 s sin poder leer: avisar una vez
+                self._ask_title_permission()
+        else:
+            self._title_miss = 0
         name = project_from_title(t)
         if name:
             name = self.data.get("alias", {}).get(name.lower(), name)
@@ -3933,6 +4017,18 @@ class GauxTimer:
             if name:
                 self.project_rec(name)
             self.refresh_text()
+
+    def _ask_title_permission(self):
+        """Sin permiso no se sabe en qué proyecto trabajas y todo iría al que esté elegido:
+        se explica una vez por día (con botón directo al permiso)."""
+        if SYSTEM != "Darwin" or DEMO or not FROZEN or mac_ax_trusted() is not False:
+            return
+        today = dt.date.today().isoformat()
+        if self.conf.get("aviso_permiso_proyectos") == today:
+            return
+        self.conf["aviso_permiso_proyectos"] = today
+        self.save_conf()
+        self.permission_help("proyectos")
 
     def _close_session(self):
         if self.session >= 60 and self.session_start:
@@ -4201,21 +4297,23 @@ class GauxTimer:
         sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
         w.geometry(f"+{(sw - w.winfo_reqwidth()) // 2}+{(sh - w.winfo_reqheight()) // 3}")
 
-    def permission_help(self):
-        """Guía para dar el permiso de Accesibilidad de Top Live, con botón que abre directo
-        la lista correcta en Ajustes del Sistema y otro para reintentar."""
+    def permission_help(self, motivo="top"):
+        """Guía para dar el permiso de Accesibilidad (Top Live y detectar el proyecto), con
+        botón que abre directo la lista correcta en Ajustes del Sistema y otro para reintentar."""
         old = getattr(self, "_perm_win", None)
         if old is not None and old.winfo_exists():
             old.lift()
             return
         T = self.T
         w = self._perm_win = tk.Toplevel(self.root)
-        w.title(f"{APP_NAME} · Permiso para Top Live")
+        head = "Permiso para Top Live" if motivo == "top" else "Permiso para detectar el proyecto"
+        w.title(f"{APP_NAME} · {head}")
         w.configure(bg=T["bg"])
         w.attributes("-topmost", True)
-        tk.Label(w, text="Permiso para Top Live", font=(self.f_title[0], self.f_title[1] + 2, "bold"),
+        tk.Label(w, text=head, font=(self.f_title[0], self.f_title[1] + 2, "bold"),
                  fg=T["acento2"], bg=T["bg"]).pack(anchor="w", padx=20, pady=(14, 0))
-        tk.Label(w, text=PERMISO_MAC, font=(self.f_sans, 11), fg=T["texto"], bg=T["bg"],
+        txt = PERMISO_MAC if motivo == "top" else PERMISO_PROYECTOS
+        tk.Label(w, text=txt, font=(self.f_sans, 11), fg=T["texto"], bg=T["bg"],
                  justify="left", wraplength=460).pack(padx=20, pady=(6, 10), anchor="w")
         row = tk.Frame(w, bg=T["bg"])
         row.pack(fill="x", padx=20, pady=(0, 14))
@@ -4231,7 +4329,12 @@ class GauxTimer:
 
         def retry():
             w.destroy()
-            self.root.after(200, self.toggle_top_mode)
+            if motivo == "top":
+                self.root.after(200, self.toggle_top_mode)
+            else:
+                self._title_t, self._title_miss = 0.0, 0   # leer el proyecto ya mismo
+                if mac_ax_trusted() is False:
+                    self.root.after(300, lambda: self.permission_help("proyectos"))
 
         btn("Probar de nuevo", retry)
         btn("Abrir Accesibilidad", open_accessibility_settings, main=True)
@@ -4889,6 +4992,9 @@ class Proyectos(tk.Toplevel):
         self.hint = tk.Label(self, font=(sans, 9), fg=T["dim"], bg=T["bg"], justify="left",
                              wraplength=820)
         self.hint.pack(anchor="w", padx=18)
+        self.hint.bind("<Button-1>", lambda e: (
+            app.permission_help("proyectos")
+            if SYSTEM == "Darwin" and app.title_seen is False else None))
 
         # encabezado de columnas (clic para ordenar)
         # ancho de los botones de cada fila, medido con los botones reales (con la
@@ -5017,14 +5123,15 @@ class Proyectos(tk.Toplevel):
         elif app.detected:
             hint = f"Detectado en {CURRENT_DAW[0]}: el título de la ventana dice “{app.detected}”."
         elif app.title_seen is False and SYSTEM == "Darwin":
-            hint = ("macOS no deja leer el título de la ventana del DAW. Para la detección "
-                    f"automática, activa {HOST_APP} en Ajustes del Sistema → Privacidad y "
-                    "seguridad → Grabación de pantalla y audio del sistema. Mientras tanto, "
-                    "el tiempo se suma al proyecto que elijas.")
+            hint = ("⚠ Sin permiso para leer el proyecto en la ventana del DAW: todo se suma al "
+                    f"proyecto elegido. Activa {HOST_APP} en Ajustes del Sistema → Privacidad "
+                    "y seguridad → Accesibilidad (toca aquí para abrirlo).")
         else:
             hint = ("Abre o guarda tu proyecto en el DAW y aparecerá aquí solo. Un proyecto "
                     "sin nombre (“Sin título”) usa el que elijas a mano.")
-        self.hint.config(text=hint)
+        warn = app.title_seen is False and SYSTEM == "Darwin" and auto and not app.detected
+        self.hint.config(text=hint, fg=T["acento2"] if warn else T["dim"],
+                         cursor="hand2" if warn else "")
         recs = {k: v for k, v in app.data.get("proyectos", {}).items()
                 if not (k == SIN_PROYECTO and v.get("segundos", 0) < 60)}
         vals = {k: app.project_values(k) for k in recs}

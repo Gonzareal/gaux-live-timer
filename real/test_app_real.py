@@ -111,16 +111,21 @@ class Fakes:
             subprocess.run(["codesign", "--force", "-s", "-", app], capture_output=True)
         return app, os.path.join(app, "Contents", "MacOS", exe)
 
-    def open(self, name, exe, title, secs=300):
-        """Abre la 'app' con su ventana al frente. Devuelve el ejecutable (para cerrarla)."""
+    def open(self, name, exe, title, secs=300, plugin=None, cambios=()):
+        """Abre la 'app' con su ventana al frente. Devuelve el ejecutable (para cerrarla).
+        plugin: título de una ventana de plugin flotando encima; cambios: [(seg, título)]
+        para cambiar el título de la ventana principal (como abrir otro proyecto)."""
+        extra = []
+        if plugin or cambios:
+            extra = [plugin or "-"] + [f"{t:g}={x}" for t, x in cambios]
         if MAC:
             app, path = self._mac_bundle(name, exe)
-            subprocess.run(["open", "-n", app, "--args", title, str(secs)], check=True)
+            subprocess.run(["open", "-n", app, "--args", title, str(secs)] + extra, check=True)
         else:
             path = os.path.join(self.dir, name)
             if not os.path.exists(path):
                 shutil.copy(self.bin, path)
-            subprocess.Popen([path, title, str(secs)])
+            subprocess.Popen([path, title, str(secs)] + extra)
         self.running.append(path)
         assert wait(lambda: any(_is(p, path) for p in psutil.process_iter(["exe", "name", "cmdline"])),
                     10), f"no se abrió {name}"
@@ -1073,3 +1078,99 @@ def test_break_con_el_mouse(fakes, vista, orient):
     assert s["total"] == pytest.approx(s["segundos"] + s["breaks"] + s["ausencias"], abs=2)
     log = new_log(since)
     assert "Traceback" not in log, log[-2000:]
+
+
+
+# ================================================================== 11. cambiar de proyecto
+def _pid_of(path):
+    return next(p.pid for p in psutil.process_iter(["exe", "name", "cmdline"]) if _is(p, path))
+
+
+# Live 12 en Mac pone solo el nombre del set en la ventana (p. ej. «HYPE+»)
+MAC_TITULOS = MAC_DAWS + [
+    ("Ableton Live 12 Suite", "Live", "HYPE+", "Ableton Live", "HYPE+"),
+    ("Ableton Live 12 Suite", "Live", "AG REMIX BLOODLINE", "Ableton Live", "AG REMIX BLOODLINE"),
+]
+
+
+@pytest.mark.skipif(not MAC, reason="solo en Mac")
+@pytest.mark.parametrize("name,exe,title,daw,proj", MAC_TITULOS,
+                         ids=[f"{d[0]}-{d[4]}" for d in MAC_TITULOS])
+def test_mac_lee_el_proyecto_por_accesibilidad(fakes, name, exe, title, daw, proj):
+    """En Mac el proyecto se lee con el permiso de Accesibilidad (el de Top Live), de la
+    ventana principal del DAW y no de la del plugin que flota encima."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    import live_timer as L
+    if not L.mac_ax_trusted():
+        pytest.skip("esta Mac de pruebas no le da Accesibilidad a Python")
+    path = fakes.open(name, exe, title, 60, plugin="Pro-Q 4/1-Audio")
+    try:
+        pid = _pid_of(path)
+        assert wait(lambda: L.ax_daw_title(pid), 6), "lee el título por Accesibilidad"
+        t = L.ax_daw_title(pid)
+        assert L.project_from_title(t) == proj, f"leyó «{t}»"
+        assert L.project_from_title(L.daw_window_title(pid)) == proj
+    finally:
+        fakes.close(path)
+
+
+@pytest.mark.skipif(not MAC, reason="solo en Mac")
+def test_mac_ve_el_cambio_de_proyecto_por_accesibilidad(fakes):
+    sys.path.insert(0, os.path.dirname(HERE))
+    import live_timer as L
+    if not L.mac_ax_trusted():
+        pytest.skip("esta Mac de pruebas no le da Accesibilidad a Python")
+    path = fakes.open("Ableton Live 12 Suite", "Live", "AG REMIX BLOODLINE", 40,
+                      plugin="Pro-Q 4/1-Audio", cambios=[(6, "CRAZY SYNTHS"), (12, "HYPE+")])
+    try:
+        pid = _pid_of(path)
+        vistos = []
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 18:
+            p = L.project_from_title(L.ax_daw_title(pid))
+            if p and (not vistos or vistos[-1] != p):
+                vistos.append(p)
+            time.sleep(0.5)
+        assert vistos == ["AG REMIX BLOODLINE", "CRAZY SYNTHS", "HYPE+"], vistos
+    finally:
+        fakes.close(path)
+
+
+def test_cambiar_de_proyecto_en_la_misma_sesion(fakes):
+    """Lo que pasa trabajando de verdad: en una sola sesión del DAW se pasa por 3 proyectos
+    (con un plugin abierto encima). Cada proyecto recibe su parte y nada va al elegido a mano."""
+    write_conf(tema="gaux", vista="completa", proyecto_auto=True, proyecto="Elegido a mano",
+               analizador={"activo": False})
+    since = log_size()
+    a = App().start()
+    before = data()
+    n0 = len(before.get("sesiones", []))
+    if MAC:
+        name, exe = "Ableton Live 12 Suite", "Live"
+        titulos = ["AG REMIX BLOODLINE", "CRAZY SYNTHS", "HYPE+"]
+    else:
+        name, exe = "Ableton Live 12 Suite.exe", None
+        titulos = [f"{x} [{x} Project] - Ableton Live 12 Suite"
+                   for x in ("AG REMIX BLOODLINE", "CRAZY SYNTHS", "HYPE+")]
+    path = fakes.open(name, exe, titulos[0], 300, plugin="Pro-Q 4/1-Audio",
+                      cambios=[(35, titulos[1]), (70, titulos[2])])
+    time.sleep(104)
+    shot("tres-proyectos-en-una-sesion")
+    fakes.close(path)
+    esperar_guardado_al_cerrar(time.time())
+    assert wait(lambda: len(data().get("sesiones", [])) == n0 + 1, 10), "no se guardó la sesión"
+    after = data()
+    a.quit()
+    s = after["sesiones"][-1]
+    print("sesión:", s)
+    pj = s["proyectos"]
+    for x in ("AG REMIX BLOODLINE", "CRAZY SYNTHS", "HYPE+"):
+        assert x in pj, f"no anotó «{x}»: {pj}"
+        assert 25 <= pj[x] <= 42, f"«{x}»: {pj[x]} s (estuvo ~35 s)"
+        grown = (after["proyectos"][x]["segundos"]
+                 - before.get("proyectos", {}).get(x, {}).get("segundos", 0))
+        assert grown == pytest.approx(pj[x], abs=2)
+    assert "Elegido a mano" not in pj, "el tiempo no va al proyecto elegido a mano"
+    assert "Pro-Q 4/1-Audio" not in pj and not any("Pro-Q" in k for k in after["proyectos"])
+    assert sum(pj.values()) == pytest.approx(s["segundos"], abs=3)
+    assert "Traceback" not in new_log(since)
