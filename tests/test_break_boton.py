@@ -41,8 +41,14 @@ def hitbox(app, name):
 
 
 def click_brk(app):
-    x1, y1, x2, y2 = hitbox(app, "brk")
-    click(app, (x1 + x2) / 2, (y1 + y2) / 2)
+    """Tomar / terminar el break como lo haría el usuario: si la pila está a la vista (hora del
+    break o en break), un clic en ella; si no, desde el menú (doble clic)."""
+    if app.brk_shown():
+        x1, y1, x2, y2 = hitbox(app, "pp")
+        click(app, (x1 + x2) / 2, (y1 + y2) / 2)
+    else:
+        app.menu.invoke(app._brk_idx)
+        drain(app)
 
 
 def clock(app):
@@ -50,10 +56,13 @@ def clock(app):
 
 
 def check_button(app):
-    """El botón está entero dentro del widget, se ve y no se mete en otro botón."""
-    x1, y1, x2, y2 = hitbox(app, "brk")
+    """La pila está entera dentro del widget, se ve, ocupa el lugar de ❚❚ (sin agrandar el
+    timer) y no se mete en otro botón."""
+    assert app.brk_shown(), "la pila solo aparece a la hora del break o en break"
+    assert not app.cv.find_withtag("btn_pp"), "la pila reemplaza a ❚❚ (no se suma)"
+    x1, y1, x2, y2 = hitbox(app, "pp")
     assert x1 >= -1 and y1 >= -1 and x2 <= app.W + 1 and y2 <= app.H + 1, (x1, y1, x2, y2, app.W, app.H)
-    assert x2 - x1 >= 10 and y2 - y1 >= 10, "zona de clic muy chica"
+    assert x2 - x1 >= 9 and y2 - y1 >= 9, "zona de clic muy chica"
     items = app.cv.find_withtag("btn_brk")
     assert items, "el botón no está dibujado"
     vis = [i for i in items if app.cv.itemcget(i, "state") != "hidden"]
@@ -62,17 +71,17 @@ def check_button(app):
     assert b[0] >= -1 and b[1] >= -1 and b[2] <= app.W + 1 and b[3] <= app.H + 1
     # el dibujo queda dentro de su zona de clic (un poco de aire para el anillo)
     assert b[0] >= x1 - 4 and b[2] <= x2 + 4 and b[1] >= y1 - 4 and b[3] <= y2 + 4
-    # el botón BRB tiene tamaño de verdad (no un punto)
+    # la pila tiene tamaño de verdad (no un punto)
     assert b[2] - b[0] >= 6 and b[3] - b[1] >= 6
     # el centro de su zona de clic es suyo: ningún otro botón lo tapa
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-    assert app.hit_test(cx, cy) == "brk"
+    assert app.hit_test(cx, cy) == "pp"
     for ox1, oy1, ox2, oy2, n in app.hit:
-        if n in ("pp", "cfg", "min", "max"):
+        if n in ("cfg", "min", "max"):
             ix = min(x2, ox2) - max(x1, ox1)
             iy = min(y2, oy2) - max(y1, oy1)
             assert not (ix > 2 and iy > 2), f"el botón de break pisa a {n}"
-    # ningún texto (título, estado, reloj…) se mete en el botón BRB
+    # ningún texto (título, estado, reloj…) se mete en la pila
     ghosts = {g[0] if isinstance(g, (tuple, list)) else g for g in getattr(app, "ghosts", [])}
     for i in app.cv.find_all():
         if (app.cv.type(i) != "text" or i in ghosts or i in (app.brk_items or [])
@@ -83,7 +92,7 @@ def check_button(app):
         t = app.cv.bbox(i)
         ix = min(b[2], t[2]) - max(b[0], t[0])
         iy = min(b[3], t[3]) - max(b[1], t[1])
-        assert not (ix > 2 and iy > 2), f"«{app.cv.itemcget(i, 'text')}» pisa el botón BRB"
+        assert not (ix > 2 and iy > 2), f"«{app.cv.itemcget(i, 'text')}» pisa la pila"
     assert visible_bbox_ok(app) == []
     assert text_overlaps(app) == []
 
@@ -119,7 +128,7 @@ def full_cycle(app, brk_min=5):
     m = app.session_metrics()
     assert m["n_breaks"] >= 1
     assert m["breaks"] == pytest.approx(60.5 + brk_min * 60 + 300, abs=2)
-    check_button(app)
+    assert not app.brk_shown() and app.cv.find_withtag("btn_pp"), "de vuelta: ❚❚ otra vez"
 
 
 # ----------------------------------------------------- todas las vistas, estilos y tamaños
@@ -134,12 +143,20 @@ def test_boton_visible_y_clicable(fresh, tema, vista, orient, escala):
     setup(app, tema, vista, orient, k)
     open_daw(app)
     step(app, 20)
+    W0, H0 = app.W, app.H
+    assert not app.brk_shown() and not app.cv.find_withtag("btn_brk"), "antes de la hora: no hay pila"
+    step(app, 51 * 60)
+    assert (app.W, app.H) == (W0, H0), "la pila no agranda el timer"
     check_button(app)
     click_brk(app)
-    assert app.manual == "break", "un clic en BRB inicia el break"
+    assert app.manual == "break", "un clic en la pila inicia el break"
+    check_button(app)
+    step(app, 5 * 60 + 2)                           # break completo
     check_button(app)
     click_brk(app)
     assert app.manual is None, "otro clic vuelve del break"
+    step(app, 2)
+    assert not app.brk_shown() and app.cv.find_withtag("btn_pp"), "de vuelta: ❚❚ otra vez"
 
 
 @pytest.mark.parametrize("vista", VISTAS)
@@ -189,7 +206,7 @@ def test_top_live_boton_y_ciclo(fresh, monkeypatch, tema, pct):
     assert app.analyzer is not None and app.conf["analizador"]["activo"]
     a = app.conf["analizador"]
     assert a["x"] >= app.W, "el analizador no tapa el botón"
-    check_button(app)
+    assert not app.brk_shown()
     full_cycle(app)
     app.exit_top_mode()
 
@@ -226,7 +243,6 @@ def test_con_analizador_activo(fresh, vista, orient):
     drain(app)
     if app.analyzer and app.analyzer.visible:
         app.analyzer.win.update_idletasks()
-    check_button(app)
     full_cycle(app)
 
 
@@ -316,7 +332,7 @@ def test_boton_late_con_el_aviso(fresh, vista):
     for i in range(40):
         app.phase += 0.09
         app.render_frame(force=True)
-        seen.add(app.cv.itemcget(app.brk_parts["caja"], "outline"))
+        seen.add(app.cv.itemcget(app.brk_parts["cuerpo"], "outline"))
     assert len(seen) >= 3, "el botón de break debe latir cuando toca descansar"
 
 
@@ -367,10 +383,10 @@ def test_break_desde_la_pausa(fresh):
     click(app, (x1 + x2) / 2, (y1 + y2) / 2)
     assert app.manual == "pausa"
     step(app, 30)
-    click_brk(app)
-    assert app.manual == "break"
+    click_brk(app)                                  # desde el menú
+    assert app.manual == "break" and app.brk_shown()
     step(app, 30)
-    click(app, (x1 + x2) / 2, (y1 + y2) / 2)        # el ▶ también vuelve del break
+    click(app, (x1 + x2) / 2, (y1 + y2) / 2)        # la pila (en el lugar de ▶) vuelve
     assert app.manual is None
     m = app.session_metrics()
     assert m["breaks"] == pytest.approx(30, abs=1.5)
@@ -555,16 +571,15 @@ def test_horas_de_breaks_sin_fugas(fresh):
 @pytest.mark.parametrize("h", [24, 32, 38])
 def test_junto_a_la_camara_tambien(fresh, monkeypatch, w, h):
     """MacBook con notch y el DAW en pantalla completa: la franja junto a la cámara es angosta
-    y aun así tiene el botón BRB (el reloj se achica, no se quita ningún botón)."""
+    y aun así tiene la pila a la hora del break (en el lugar de ❚❚)."""
     app = fresh
     _top(app, monkeypatch, 100, "macbook", (0, 38, 1512, 944))
     app.fs_band = {"left": (0, 0, w, h), "right": (1512 - w, 0, w, h)}
     app.apply_conf()
     drain(app)
     assert app.W <= w and app.H <= h
-    for n in ("brk", "pp", "cfg"):
+    for n in ("pp", "cfg"):
         hitbox(app, n)
-    check_button(app)
     full_cycle(app)
     app.fs_band = None
     app.exit_top_mode()

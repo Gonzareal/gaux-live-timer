@@ -1843,7 +1843,6 @@ class GauxTimer:
         self.sess_v0 = None         # reloj interno al abrir la sesión
         self.sess_breaks = 0.0      # segundos en breaks ya terminados
         self.n_breaks = 0
-        self.brk_c = None           # botón de break (BRB): centro
         self._brk_sig = None
         self.brk_parts = {}
         self._brk_mode = None       # cartel sobre el reloj: None | "alerta" | "volver"
@@ -1992,9 +1991,9 @@ class GauxTimer:
             self.restack_soon(80)
         self.refresh_text()
         self.render_frame(force=True)
-        if FROZEN and self.brk_c:              # para el registro (soporte y pruebas reales)
+        if FROZEN and self.pp_c:               # para el registro (soporte y pruebas reales)
             print(f"vista: {'top' if self.top else self.pos_key()} {self.W}x{self.H} "
-                  f"break={self.brk_c[0]:.0f},{self.brk_c[1]:.0f}")
+                  f"break={self.pp_c[0]:.0f},{self.pp_c[1]:.0f}")
 
     def _place(self):
         self.root.update_idletasks()
@@ -2296,7 +2295,7 @@ class GauxTimer:
         self.proj_w = None
         self.brk_items = None               # aviso de descanso sobre el reloj
         self._brk_mode = None
-        self.brk_c, self._brk_sig, self.brk_parts = None, None, {}
+        self._brk_sig, self.brk_parts = None, {}
         self._clock_box = None
         self.status_font = None
         self.chip_y = None
@@ -2385,8 +2384,6 @@ class GauxTimer:
         self.hit = [(x1 * k, y1 * k, x2 * k, y2 * k, n) for x1, y1, x2, y2, n in self.hit]
         if self.pp_c:
             self.pp_c = (self.pp_c[0] * k, self.pp_c[1] * k)
-        if self.brk_c:
-            self.brk_c = (self.brk_c[0] * k, self.brk_c[1] * k)
         self.pp_s *= k
         self.halo_amp *= k
         self.dot_c = (self.dot_c[0] * k, self.dot_c[1] * k)
@@ -2647,10 +2644,10 @@ class GauxTimer:
         if show_title:
             title_w = tkfont.Font(family=tfont[0], size=tsize, weight=tfont[2]).measure(self.title_text)
             lead = 0 if show_status else 14
-            W = int(max(dig_w + 2 * x0, x0 + lead + title_w + 3.6 * btn + 16))
+            W = int(max(dig_w + 2 * x0, x0 + lead + title_w + 2 * btn + 14))
             ty = m + max(11, int(20 * k))
         else:
-            W = int(x0 + 16 + dig_w + 3.4 * btn + 12)
+            W = int(x0 + 16 + dig_w + 2 * btn + 12)
             ty = H / 2
             # junto a la cámara (MacBook con notch) el ancho es el de la franja: se achica el
             # reloj antes que quitar un botón (break, pausa y ajustes siempre están)
@@ -2665,14 +2662,12 @@ class GauxTimer:
                              + 2 * (f.measure(":") + max(2, dsize // 7)))
                 else:
                     btn -= 1
-                W = int(x0 + 16 + dig_w + 3.4 * btn + 12)
+                W = int(x0 + 16 + dig_w + 2 * btn + 12)
         # botones (break, pausa y ajustes)
         by = ty
         self.button(W - m - btn * 0.7, by, "⚙", "cfg", bsize, pad=btn // 2)
         self.pp_c = (W - m - btn * 1.75, by)
         self.hit.append((W - m - btn * 2.25, by - btn / 2, W - m - btn * 1.25, by + btn / 2, "pp"))
-        self.brk_c = (W - m - btn * 2.85, by)
-        self.hit.append((W - m - btn * 3.4, by - btn / 2, W - m - btn * 2.3, by + btn / 2, "brk"))
         self.draw_pp()
         # título / estado
         if show_status:
@@ -2713,14 +2708,11 @@ class GauxTimer:
             dig_w = 6 * max(f.measure(d) for d in "0123456789") + 2 * (f.measure(":") + 2)
             x_dig = m + 17
             x_pp = x_dig + dig_w + 11
-            x_bk = x_pp + 21
-            W = int(x_bk + 36)
+            W = int(x_pp + 27)
             self._dot(m + 9, cy, 3, 1)
             self.digits = self.draw_digits(x_dig, cy, font, glow=False)
             self.pp_c = (x_pp, cy)
-            self.hit.append((x_pp - 9, 0, x_pp + 9, H, "pp"))
-            self.brk_c = (x_bk, cy)
-            self.hit.append((x_bk - 10, 0, x_bk + 10, H, "brk"))
+            self.hit.append((x_pp - 9, 0, x_pp + 7, H, "pp"))
             self.draw_pp()
             self.button(W - m - 12, cy, "□", "max", 10, pad=7)
             return W, H, R, m
@@ -2731,7 +2723,7 @@ class GauxTimer:
         x0 = m + 14
         self.title_it = cv.create_text(x0, m + 20, text=self.title_text, anchor="w",
                                        font=self.f_title, fill=T["acento2"])
-        limit = W - m - 112                 # no pisar los botones
+        limit = W - m - 84                  # no pisar los botones
         while cv.bbox(self.title_it)[2] > limit and self.f_title[1] > 9:
             self.f_title = (self.f_title[0], self.f_title[1] - 1, self.f_title[2])
             cv.itemconfig(self.title_it, font=self.f_title)
@@ -2743,8 +2735,6 @@ class GauxTimer:
             self.button(W - m - 42, m + 18, "–", "min", 16)
         self.pp_c = (W - m - 66, m + 20)
         self.hit.append((W - m - 78, m + 8, W - m - 54, m + 32, "pp"))
-        self.brk_c = (W - m - 92, m + 20)
-        self.hit.append((W - m - 107, m + 8, W - m - 78, m + 32, "brk"))
         self.draw_pp()
 
         cy = m + 46
@@ -2783,12 +2773,10 @@ class GauxTimer:
             self._dot(cx, m + 15, 3.5, 1)
             self.digits = self.draw_digits_v(cx, m + 38, (cf, 15, "bold"), 23, glow=False)
             self.pp_c = (cx, m + 112)
-            self.hit.append((m, m + 100, W - m, m + 124, "pp"))
-            self.brk_c = (cx, m + 136)
-            self.hit.append((m, m + 125, W - m, m + 147, "brk"))
+            self.hit.append((m, m + 100, W - m, m + 123, "pp"))
             self.draw_pp()
-            self.button(cx, m + 158, "□", "max", 12, pad=11)
-            return W, m + 176, R, m
+            self.button(cx, m + 134, "□", "max", 12, pad=11)
+            return W, m + 152, R, m
 
         m, W, R = self.MARGIN, 168, 16
         self.halo_amp, self.pp_s = 4.0, 1.0
@@ -2803,8 +2791,6 @@ class GauxTimer:
         y = cv.bbox(t)[3] + 18             # fuentes script (Windows) bajan más
         self.pp_c = (cx - 26, y)
         self.hit.append((cx - 38, y - 12, cx - 14, y + 12, "pp"))
-        self.brk_c = (cx - 52, y)
-        self.hit.append((cx - 67, y - 12, cx - 39, y + 12, "brk"))
         self.draw_pp()
         self.button(cx, y - 1, "–", "min", 16)
         self.button(cx + 26, y, "⚙", "cfg", 14)
@@ -2917,7 +2903,17 @@ class GauxTimer:
         cv, T = self.cv, self.T
         cv.delete("btn_pp")
         if not self.pp_c:
+            cv.delete("btn_brk")
             return
+        if self.brk_shown():          # hora del break o en break: la pila ocupa este lugar
+            self.draw_brk()
+            return
+        if cv.find_withtag("btn_brk"):
+            for it in cv.find_withtag("btn_brk"):
+                self._icache.pop(it, None)
+                self._ccache.pop(it, None)
+            cv.delete("btn_brk")
+            self.brk_parts, self._brk_sig = {}, None
         cx, cy = self.pp_c
         k = self.pp_s
         if self.manual:      # mostrar ▶ resaltado para invitar a reanudar
@@ -2929,7 +2925,11 @@ class GauxTimer:
             for x1 in (cx - 5 * k, cx + 1.5 * k):
                 cv.create_rectangle(x1, cy - 6 * k, x1 + 3.5 * k, cy + 6 * k, fill=col,
                                     outline="", tags=("btn_pp",))
-        self.draw_brk()
+
+    def brk_shown(self):
+        """La pila (break) solo aparece cuando toca descansar o durante el break; el resto del
+        tiempo ese lugar es el de ❚❚, así el timer no ocupa ni un píxel más."""
+        return self.manual == "break" or bool(self.counting and self.lvl == 2)
 
     def break_frac(self):
         """Parte del break ya cumplida (0 a 1)."""
@@ -2937,15 +2937,15 @@ class GauxTimer:
         return max(0.0, min(1.0, (self.vclock - self.break_start_v) / tot))
 
     def draw_brk(self):
-        """Botón de break «BRB» en todas las vistas. Fuera del break lo inicia; durante el
-        break la cápsula se va llenando con el tiempo que va y, al tocarla, se vuelve."""
+        """La pila descargada: aparece cuando toca descansar (tocarla inicia el break); durante
+        el break se va cargando y, llena, late hasta que la tocas para volver."""
         cv, T = self.cv, self.T
-        if not self.brk_c:
+        if not self.pp_c:
             return
         in_brk = self.manual == "break"
         frac = self.break_frac() if in_brk else 0.0
-        sig = (self.brk_c, self.pp_s, self.hover == "brk", in_brk, int(frac * 60), T["acento2"],
-               bool(self.counting and self.lvl >= 1), self.lvl == -2)
+        hov = self.hover == "pp"
+        sig = (self.pp_c, self.pp_s, hov, in_brk, int(frac * 40), T["acento2"], self.lvl)
         if sig == self._brk_sig and cv.find_withtag("btn_brk"):
             return
         self._brk_sig = sig
@@ -2953,62 +2953,36 @@ class GauxTimer:
             self._icache.pop(it, None)
             self._ccache.pop(it, None)
         cv.delete("btn_brk")
-        cx, cy = self.brk_c
+        cx, cy = self.pp_c
         k = self.pp_s
-        hov = self.hover == "brk"
         tg = ("btn_brk",)
         P = self.brk_parts = {}
-        # «BRB» (be right back) en una cápsula, con la letra del tema
-        fam = self.f_label[0] if self.brand else self.f_sans
-        fs = max(5, int(round(9.5 * k)))
-        font = (fam, -fs, "bold")                      # en píxeles: igual en Mac y Windows
-        try:
-            tw = tkfont.Font(family=fam, size=-fs, weight="bold").measure("BRB")
-        except tk.TclError:
-            tw = int(fs * 2.2)
-        w2 = tw / 2 + max(2.0, 3.2 * k)
-        h2 = max(4.5, fs * 0.78)
-        x1, y1, x2, y2 = cx - w2, cy - h2, cx + w2, cy + h2
-        rad = min(h2, 4 * k)
-        # la zona de clic cubre toda la cápsula (en tamaños chicos la letra no baja de 5 px)
-        # sin meterse en la zona de los botones vecinos
-        for i, hb in enumerate(self.hit):
-            if hb[4] != "brk":
-                continue
-            nx1, ny1 = min(hb[0], x1 - 1), min(hb[1], y1 - 1)
-            nx2, ny2 = max(hb[2], x2 + 1), max(hb[3], y2 + 1)
-            for ox1, oy1, ox2, oy2, n in self.hit:
-                if n == "brk" or ox2 <= nx1 or ox1 >= nx2 or oy2 <= ny1 or oy1 >= ny2:
-                    continue                            # no se tocan
-                if ox1 >= hb[2]:                        # vecino a la derecha
-                    nx2 = min(nx2, ox1)
-                elif ox2 <= hb[0]:                      # a la izquierda
-                    nx1 = max(nx1, ox2)
-                elif oy1 >= hb[3]:                      # abajo (vertical mini)
-                    ny2 = min(ny2, oy1)
-                elif oy2 <= hb[1]:                      # arriba
-                    ny1 = max(ny1, oy2)
-            self.hit[i] = (nx1, ny1, nx2, ny2, "brk")
-        lw = max(1.0, 1.2 * k)
+        # cuerpo de la pila (horizontal) y su borne; mismo alto que ❚❚
+        bw, bh = 7.0 * k, 4.6 * k
+        x1, y1, x2, y2 = cx - bw - 0.8 * k, cy - bh, cx + bw - 0.8 * k, cy + bh
+        lw = max(1.0, 1.5 * k)
         if in_brk:
             col = "#FFFFFF" if hov else T["acento2"]
-            # el break se va llenando de izquierda a derecha; lleno = listo para volver
-            P["caja"] = rrect(cv, x1, y1, x2, y2, rad, fill=mix(col, T["bg"], 0.78),
-                              outline=col, width=lw, tags=tg)
-            if frac > 0:
-                fx = x1 + (x2 - x1) * frac
-                P["relleno"] = rrect(cv, x1, y1, max(x1 + 2 * rad, fx), y2, rad, fill=col,
-                                     outline="", tags=tg)
-            P["texto"] = cv.create_text(cx, cy, text="BRB", font=font, tags=tg, fill="#FFFFFF")
         else:
-            col = T["acento2"] if hov else T["dim"]
-            P["caja"] = rrect(cv, x1, y1, x2, y2, rad, fill="", outline=col, width=lw, tags=tg)
-            P["texto"] = cv.create_text(cx, cy, text="BRB", font=font, fill=col, tags=tg)
+            col = "#FFFFFF" if hov else self.T.get("alerta", ALERT)
+        P["cuerpo"] = cv.create_rectangle(x1, y1, x2, y2, outline=col, width=lw, fill="",
+                                          tags=tg)
+        P["borne"] = cv.create_rectangle(x2 + 0.6 * k, cy - 2 * k, x2 + 2.2 * k, cy + 2 * k,
+                                         outline="", fill=col, tags=tg)
+        pad = max(1.0, 1.6 * k)
+        ix1, iy1, ix2, iy2 = x1 + pad, y1 + pad, x2 - pad, y2 - pad
+        if in_brk:              # cargando: se llena con el break; llena = lista para volver
+            level = max(0.12, frac)
+            P["carga"] = cv.create_rectangle(ix1, iy1, ix1 + (ix2 - ix1) * level, iy2,
+                                             outline="", fill=col, tags=tg)
+        else:                   # descargada: una rayita roja
+            P["carga"] = cv.create_rectangle(ix1, iy1, ix1 + max(1.2, (ix2 - ix1) * 0.2), iy2,
+                                             outline="", fill=ALERT, tags=tg)
 
     def _anim_brk(self, p):
-        """El botón BRB late cuando toca descansar y cuando el break ya terminó."""
+        """La pila late cuando toca descansar y cuando el break ya terminó."""
         P = self.brk_parts
-        if not P or self.hover == "brk":
+        if not P or self.hover == "pp":
             return
         T = self.T
         lvl = self.lvl
@@ -3021,11 +2995,10 @@ class GauxTimer:
         else:
             return
         col = mix(base, T["bg"], 0.6 * (1 - p))        # late en brillo (vale para cualquier color)
-        self._ic(P["caja"], outline=col)
-        if "relleno" in P:
-            self._ic(P["relleno"], fill=col)
-        else:
-            self._ic(P["texto"], fill=col)
+        self._ic(P["cuerpo"], outline=col)
+        self._ic(P["borne"], fill=col)
+        if self.manual == "break":
+            self._ic(P["carga"], fill=col)
 
     def _fit_goal_label(self, b):
         """El nombre de la meta usa todo el espacio que le deja el valor de la derecha."""
@@ -4249,8 +4222,11 @@ class GauxTimer:
             elif name == "cfg":
                 self.open_settings()
             elif name == "pp":
-                self.toggle_pause()
-            elif name in ("chip", "brk"):
+                if self.brk_shown():       # la pila: tomar el break / volver del break
+                    self.chip_action()
+                else:
+                    self.toggle_pause()
+            elif name == "chip":
                 self.chip_action()
             elif name == "proj":
                 self.show_project_menu(e)
@@ -5769,8 +5745,9 @@ class Ajustes(tk.Toplevel):
         r = self.line(self.auto_box, "Avisarme si en el día paso de")
         self.max_step = self.stepper(r, int(a["max_diario_h"] or 0), 1, 0, 16,
                                      lambda v: "Nunca" if v == 0 else f"{v} h", width=8)
-        self.note(self.auto_box, "El break empieza solo cuando tocas BRB en el timer y "
-                                 "termina cuando lo tocas otra vez (Volver): no vuelve solo. "
+        self.note(self.auto_box, "A la hora del break aparece una pila en el lugar de ❚❚: "
+                                 "tocarla inicia el break y, al terminar, tocarla otra vez te "
+                                 "devuelve (no vuelve solo). "
                                  "Si te alejas del DAW el tiempo del descanso, la racha vuelve "
                                  "a cero y se anota como ausencia.", pady=(8, 0))
         # aviso de bienestar (modo normal)

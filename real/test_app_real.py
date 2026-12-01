@@ -1032,8 +1032,8 @@ VISTAS_BREAK = [("completa", "horizontal"), ("compacta", "horizontal"), ("mini",
 
 @pytest.mark.parametrize("vista,orient", VISTAS_BREAK, ids=[f"{v}-{o}" for v, o in VISTAS_BREAK])
 def test_break_con_el_mouse(fakes, vista, orient):
-    """Con el DAW al frente: clic real en BRB → empieza el break (el tiempo del proyecto
-    se detiene), el break termina y NO vuelve solo, clic en la taza otra vez → vuelve. La
+    """Con el DAW al frente: clic real en la pila → empieza el break (el tiempo del proyecto
+    se detiene), el break termina y NO vuelve solo, clic en la pila otra vez → vuelve. La
     sesión guardada trae las dos medidas: total y trabajo real, con su break."""
     if not _mouse_ok():
         pytest.skip("esta Mac de pruebas no deja mandar clics del sistema (Accesibilidad)")
@@ -1042,7 +1042,7 @@ def test_break_con_el_mouse(fakes, vista, orient):
     largo = vista == "completa" and orient == "horizontal"     # el ciclo entero, una vez
     write_conf(tema="gaux", vista=vista, orientacion=orient, modo="autonomo",
                pos={key: [X, Y]}, escala={key: 1.0}, analizador={"activo": False},
-               autonomo={"trabajo_min": 50, "break_min": 1, "max_diario_h": 0},
+               autonomo={"trabajo_min": 1, "break_min": 1, "max_diario_h": 0},
                animaciones=True)
     since = log_size()
     a = App().start()
@@ -1050,9 +1050,11 @@ def test_break_con_el_mouse(fakes, vista, orient):
     n0 = len(data().get("sesiones", []))
     p = fakes.open(name, exe, title)
     try:
-        time.sleep(63)                                   # trabajo (la sesión dura más de 1 min)
+        # 1 min de trabajo (la sesión dura más de 1 min): ya es hora del break y la pila
+        # aparece en el lugar de ❚❚
+        time.sleep(68)
         cx, cy = _boton_break(since, key)
-        mouse_click(X + cx, Y + cy)                      # BRB: tomar el break
+        mouse_click(X + cx, Y + cy)                      # la pila: tomar el break
         t_brk = time.monotonic()
         time.sleep(3)
         shot(f"break-{key}-en-curso")
@@ -1070,10 +1072,10 @@ def test_break_con_el_mouse(fakes, vista, orient):
     s = data()["sesiones"][-1]
     a.quit()
     print(f"{key}: {s}")
-    assert s.get("n_breaks") == 1, f"el clic en BRB no inició el break: {s}"
+    assert s.get("n_breaks") == 1, f"el clic en la pila no inició el break: {s}"
     assert s["breaks"] == pytest.approx(brk, abs=4), f"break medido {s['breaks']} s, real {brk:.0f} s"
-    # trabajo real: 63 s antes + 6 s después (si hubiera vuelto solo, sumaría ~15 s más)
-    assert 62 <= s["segundos"] <= 76, f"trabajo real {s['segundos']} s"
+    # trabajo real: 68 s antes + 6 s después (si hubiera vuelto solo, sumaría ~15 s más)
+    assert 66 <= s["segundos"] <= 81, f"trabajo real {s['segundos']} s"
     assert s["total"] >= s["segundos"] + s["breaks"] - 1
     assert s["total"] == pytest.approx(s["segundos"] + s["breaks"] + s["ausencias"], abs=2)
     log = new_log(since)

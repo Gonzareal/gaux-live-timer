@@ -97,13 +97,13 @@ Una ventana con secciones a la izquierda; cada una explica en una línea qué ha
 Diaria, semanal y mensual (se ajustan en ⚙ → Metas). Al cumplir una, la barra se vuelve dorada con una pequeña celebración.
 
 ## Pausa y break
-- **Botón BRB** (be right back), junto a ❚❚ en **todas** las vistas: completa, compacta, minimizada (horizontal y vertical), la franja de Top Live y con el analizador abierto.
-  - **Tocarlo inicia el break.** El break solo empieza con este botón (o con el menú): nunca se activa solo.
-  - Durante el break el reloj **cuenta hacia atrás** los minutos de descanso (5 por defecto) y BRB se va llenando con lo que va del descanso. El tiempo del proyecto queda quieto.
-  - Al terminar, el timer **no vuelve solo**: el reloj muestra **VOLVER** y BRB late hasta que lo tocas. Ahí sigue contando el proyecto donde iba.
+- **La pila 🔋 (break)** aparece solo **cuando es hora del break**, en el lugar de ❚❚, en **todas** las vistas (completa, compacta, minimizada, Top Live y con el analizador abierto). Así el timer no ocupa ni un píxel más el resto del tiempo.
+  - **Tocarla inicia el break.** El break solo empieza con la pila (o con el menú, que sirve a cualquier hora): nunca se activa solo.
+  - Durante el break el reloj **cuenta hacia atrás** los minutos de descanso (5 por defecto) y la pila se va **cargando**. El tiempo del proyecto queda quieto.
+  - Al terminar, el timer **no vuelve solo**: el reloj muestra **VOLVER** y la pila llena late hasta que la tocas. Ahí sigue contando el proyecto donde iba y vuelve ❚❚.
   - Si vuelves antes de tiempo, la racha baja en proporción a lo que descansaste.
 - Con el aviso BREAK / RECHARGE en pantalla, tocar el reloj también inicia el break (y con VOLVER, vuelve). Arrastrar desde ahí sigue moviendo el timer.
-- **Botón ❚❚ / ▶:** pausa y reanuda el contador a mano (▶ también termina un break).
+- **Botón ❚❚ / ▶:** pausa y reanuda el contador a mano. Mientras está la pila, pausar se hace desde el menú.
 - También están en el menú (doble clic o ctrl+clic): **Tomar break / Volver del break**.
 
 ## Las dos medidas de cada sesión
