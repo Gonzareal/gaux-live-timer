@@ -1193,4 +1193,7 @@ def test_mac_quitar_permiso_viejo_funciona_sin_admin():
         subprocess.run(["codesign", "-d", "-r-", "/Applications/Gaux Live Timer.app"],
                        capture_output=True, text=True).stderr
     print(req)
-    assert "com.aleksandergaux.livetimer" in req and "certificate leaf" in req, req
+    # certificado propio (autofirmado: macOS lo muestra como «certificate root»), siempre el mismo
+    assert 'identifier "com.aleksandergaux.livetimer"' in req, req
+    assert 'H"29d95b231592c6364067bfa8f2d0bca32a4ddfae"' in req.lower().replace('h"', 'H"'), req
+    assert "cdhash" not in req, "una firma ad-hoc cambiaría con cada versión y se perdería el permiso"
