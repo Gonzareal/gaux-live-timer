@@ -60,6 +60,7 @@ def test_probar_de_nuevo_reintenta(fresh, mac, monkeypatch):
     seen = []
     monkeypatch.setattr(app, "toggle_top_mode", lambda: seen.append(1))
     app._perm_win.update()
+    monkeypatch.setattr(L, "mac_ax_trusted", lambda prompt=False: True)   # ya lo activó
     dict(_labels(app._perm_win))["Probar de nuevo"].event_generate("<Button-1>")
     app.root.after(300, lambda: None)
     import time
@@ -100,3 +101,22 @@ def test_bienvenida_con_boton_de_permiso(fresh, mac):
 def test_el_texto_no_pide_system_events():
     assert "System Events" not in L.PERMISO_MAC
     assert "Accesibilidad" in L.PERMISO_MAC
+
+
+def test_probar_de_nuevo_sin_permiso_ofrece_reiniciar(fresh, mac):
+    """Si aún no hay permiso, no se intenta Top Live a ciegas: la guía vuelve con la opción
+    de reiniciar el timer (a veces macOS solo aplica el permiso al volver a abrirlo)."""
+    app = fresh
+    app.enter_top_mode()
+    first = app._perm_win
+    first.update()
+    dict(_labels(first))["Probar de nuevo"].event_generate("<Button-1>")
+    import time
+    t = time.time()
+    while time.time() - t < 1.5:
+        app.root.update()
+    w = app._perm_win
+    assert w is not first and w.winfo_exists()
+    assert "Reiniciar el timer" in dict(_labels(w))
+    assert not app.conf.get("top_mode")
+    w.destroy()
