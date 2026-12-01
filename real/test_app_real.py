@@ -1032,7 +1032,7 @@ VISTAS_BREAK = [("completa", "horizontal"), ("compacta", "horizontal"), ("mini",
 
 @pytest.mark.parametrize("vista,orient", VISTAS_BREAK, ids=[f"{v}-{o}" for v, o in VISTAS_BREAK])
 def test_break_con_el_mouse(fakes, vista, orient):
-    """Con el DAW al frente: clic real en la taza → empieza el break (el tiempo del proyecto
+    """Con el DAW al frente: clic real en BRB → empieza el break (el tiempo del proyecto
     se detiene), el break termina y NO vuelve solo, clic en la taza otra vez → vuelve. La
     sesión guardada trae las dos medidas: total y trabajo real, con su break."""
     if not _mouse_ok():
@@ -1052,7 +1052,7 @@ def test_break_con_el_mouse(fakes, vista, orient):
     try:
         time.sleep(63)                                   # trabajo (la sesión dura más de 1 min)
         cx, cy = _boton_break(since, key)
-        mouse_click(X + cx, Y + cy)                      # ☕ tomar el break
+        mouse_click(X + cx, Y + cy)                      # BRB: tomar el break
         t_brk = time.monotonic()
         time.sleep(3)
         shot(f"break-{key}-en-curso")
@@ -1070,7 +1070,7 @@ def test_break_con_el_mouse(fakes, vista, orient):
     s = data()["sesiones"][-1]
     a.quit()
     print(f"{key}: {s}")
-    assert s.get("n_breaks") == 1, f"el clic en la taza no inició el break: {s}"
+    assert s.get("n_breaks") == 1, f"el clic en BRB no inició el break: {s}"
     assert s["breaks"] == pytest.approx(brk, abs=4), f"break medido {s['breaks']} s, real {brk:.0f} s"
     # trabajo real: 63 s antes + 6 s después (si hubiera vuelto solo, sumaría ~15 s más)
     assert 62 <= s["segundos"] <= 76, f"trabajo real {s['segundos']} s"
@@ -1176,3 +1176,21 @@ def test_cambiar_de_proyecto_en_la_misma_sesion(fakes):
     assert "Pro-Q 4/1-Audio" not in pj and not any("Pro-Q" in k for k in after["proyectos"])
     assert sum(pj.values()) == pytest.approx(s["segundos"], abs=3)
     assert "Traceback" not in new_log(since)
+
+
+@pytest.mark.skipif(not MAC, reason="solo en Mac")
+def test_mac_quitar_permiso_viejo_funciona_sin_admin():
+    """La reparación del permiso (quitar la entrada vieja de Accesibilidad) se puede hacer
+    desde la app, sin contraseña de administrador."""
+    r = subprocess.run(["/usr/bin/tccutil", "reset", "Accessibility", "com.aleksandergaux.livetimer"],
+                       capture_output=True, text=True, timeout=15)
+    print(r.returncode, r.stdout, r.stderr)
+    assert r.returncode == 0, r.stderr
+    # la app instalada está firmada con el certificado fijo: el permiso sobrevive a las
+    # actualizaciones (misma «designated requirement»)
+    req = subprocess.run(["codesign", "-d", "-r-", "/Applications/Gaux Live Timer.app"],
+                         capture_output=True, text=True).stdout + \
+        subprocess.run(["codesign", "-d", "-r-", "/Applications/Gaux Live Timer.app"],
+                       capture_output=True, text=True).stderr
+    print(req)
+    assert "com.aleksandergaux.livetimer" in req and "certificate leaf" in req, req

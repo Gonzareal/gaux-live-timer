@@ -62,7 +62,7 @@ def check_button(app):
     assert b[0] >= -1 and b[1] >= -1 and b[2] <= app.W + 1 and b[3] <= app.H + 1
     # el dibujo queda dentro de su zona de clic (un poco de aire para el anillo)
     assert b[0] >= x1 - 4 and b[2] <= x2 + 4 and b[1] >= y1 - 4 and b[3] <= y2 + 4
-    # la taza tiene tamaño de verdad (no un punto)
+    # el botón BRB tiene tamaño de verdad (no un punto)
     assert b[2] - b[0] >= 6 and b[3] - b[1] >= 6
     # el centro de su zona de clic es suyo: ningún otro botón lo tapa
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -72,17 +72,18 @@ def check_button(app):
             ix = min(x2, ox2) - max(x1, ox1)
             iy = min(y2, oy2) - max(y1, oy1)
             assert not (ix > 2 and iy > 2), f"el botón de break pisa a {n}"
-    # ningún texto (título, estado, reloj…) se mete en la taza
+    # ningún texto (título, estado, reloj…) se mete en el botón BRB
     ghosts = {g[0] if isinstance(g, (tuple, list)) else g for g in getattr(app, "ghosts", [])}
     for i in app.cv.find_all():
         if (app.cv.type(i) != "text" or i in ghosts or i in (app.brk_items or [])
+                or "btn_brk" in app.cv.gettags(i)
                 or app.cv.itemcget(i, "state") == "hidden"
                 or not app.cv.itemcget(i, "text").strip() or i == app.splash):
             continue
         t = app.cv.bbox(i)
         ix = min(b[2], t[2]) - max(b[0], t[0])
         iy = min(b[3], t[3]) - max(b[1], t[1])
-        assert not (ix > 2 and iy > 2), f"«{app.cv.itemcget(i, 'text')}» pisa la taza"
+        assert not (ix > 2 and iy > 2), f"«{app.cv.itemcget(i, 'text')}» pisa el botón BRB"
     assert visible_bbox_ok(app) == []
     assert text_overlaps(app) == []
 
@@ -135,7 +136,7 @@ def test_boton_visible_y_clicable(fresh, tema, vista, orient, escala):
     step(app, 20)
     check_button(app)
     click_brk(app)
-    assert app.manual == "break", "un clic en la taza inicia el break"
+    assert app.manual == "break", "un clic en BRB inicia el break"
     check_button(app)
     click_brk(app)
     assert app.manual is None, "otro clic vuelve del break"
@@ -315,7 +316,7 @@ def test_boton_late_con_el_aviso(fresh, vista):
     for i in range(40):
         app.phase += 0.09
         app.render_frame(force=True)
-        seen.add(app.cv.itemcget(app.brk_parts["taza"], "fill"))
+        seen.add(app.cv.itemcget(app.brk_parts["caja"], "outline"))
     assert len(seen) >= 3, "el botón de break debe latir cuando toca descansar"
 
 
@@ -554,7 +555,7 @@ def test_horas_de_breaks_sin_fugas(fresh):
 @pytest.mark.parametrize("h", [24, 32, 38])
 def test_junto_a_la_camara_tambien(fresh, monkeypatch, w, h):
     """MacBook con notch y el DAW en pantalla completa: la franja junto a la cámara es angosta
-    y aun así tiene la taza (el reloj se achica, no se quita ningún botón)."""
+    y aun así tiene el botón BRB (el reloj se achica, no se quita ningún botón)."""
     app = fresh
     _top(app, monkeypatch, 100, "macbook", (0, 38, 1512, 944))
     app.fs_band = {"left": (0, 0, w, h), "right": (1512 - w, 0, w, h)}

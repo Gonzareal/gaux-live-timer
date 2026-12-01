@@ -144,3 +144,54 @@ def test_cambio_de_proyecto_con_el_timer_al_frente(fresh):
     assert pj["AG REMIX BLOODLINE"] == pytest.approx(65, abs=3)
     assert pj["CRAZY SYNTHS"] == pytest.approx(60, abs=3)
     assert pj["HYPE+"] == pytest.approx(60, abs=3)
+
+
+def test_reparar_permiso_solo_si_no_funciona(fresh, monkeypatch):
+    """Tras actualizar desde una versión firmada distinto, macOS muestra el interruptor activado
+    pero no lo aplica: el timer quita esa entrada vieja (y solo si el permiso NO funciona)."""
+    calls = []
+    monkeypatch.setattr(L, "SYSTEM", "Darwin")
+    monkeypatch.setattr(L, "FROZEN", True)
+    monkeypatch.setattr(L.subprocess, "run",
+                        lambda a, **k: calls.append(a) or type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(L, "mac_ax_trusted", lambda prompt=False: True, raising=False)
+    assert L.ax_repair() is False and calls == [], "un permiso que sirve no se toca"
+    monkeypatch.setattr(L, "mac_ax_trusted", lambda prompt=False: False, raising=False)
+    assert L.ax_repair() is True
+    assert calls == [["/usr/bin/tccutil", "reset", "Accessibility", "com.aleksandergaux.livetimer"]]
+
+
+def test_abrir_accesibilidad_repara_y_registra(monkeypatch):
+    seq = []
+    monkeypatch.setattr(L, "SYSTEM", "Darwin")
+    monkeypatch.setattr(L, "ax_repair", lambda: seq.append("reparar"))
+    monkeypatch.setattr(L, "mac_ax_trusted", lambda prompt=False: seq.append(f"trusted({prompt})"),
+                        raising=False)
+    monkeypatch.setattr(L.subprocess, "Popen", lambda a, **k: seq.append(a[0]))
+    L.open_accessibility_settings()
+    assert seq == ["reparar", "trusted(True)", "open"]
+
+
+def test_probar_de_nuevo_sin_permiso_ofrece_reiniciar(fresh, monkeypatch):
+    app = fresh
+    monkeypatch.setattr(L, "SYSTEM", "Darwin")
+    monkeypatch.setattr(L, "mac_ax_trusted", lambda prompt=False: False, raising=False)
+    app.permission_help("proyectos")
+    w = app._perm_win
+    w.update()
+    labels = [c for c in w.winfo_children()[-1].winfo_children()] if w.winfo_children() else []
+    retry = [b for b in labels if isinstance(b, L.tk.Label) and b.cget("text") == "Probar de nuevo"]
+    assert retry
+    retry[0].event_generate("<Button-1>")
+    for _ in range(10):
+        app.root.update()
+        L.time.sleep(0.05)
+    w2 = app._perm_win
+    w2.update()
+    texts = []
+    for c in w2.winfo_children():
+        texts += [c.cget("text")] if isinstance(c, L.tk.Label) else \
+                 [x.cget("text") for x in c.winfo_children() if isinstance(x, L.tk.Label)]
+    assert "Reiniciar el timer" in texts
+    assert any("todavía no le da el permiso" in t for t in texts)
+    w2.destroy()

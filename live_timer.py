@@ -1414,26 +1414,47 @@ class LiveWindowError(Exception):
 PERMISO_MAC = ("Top Live mueve la ventana de tu DAW, y macOS solo deja hacerlo con el permiso "
                "de Accesibilidad (se da una sola vez):\n\n"
                "1.  Toca «Abrir Accesibilidad».\n"
-               f"2.  En la lista, activa el interruptor de «{HOST_APP}». Si no aparece, toca + "
-               f"y elígelo en Aplicaciones.\n"
-               "3.  Vuelve aquí y toca «Probar de nuevo».\n\n"
-               "Si ya estaba activado y aun así no funciona (pasa después de actualizar el "
-               "timer), selecciónalo, quítalo con el botón − y actívalo de nuevo.")
+               f"2.  En la lista, activa el interruptor de «{HOST_APP}» (el timer lo acaba de "
+               "agregar; si ya estaba, lo quitó y lo volvió a poner porque el de antes no "
+               "servía).\n"
+               "3.  Vuelve aquí y toca «Probar de nuevo».")
 PERMISO_PROYECTOS = (
     "Para saber en qué proyecto trabajas (y repartir el tiempo cuando cambias de uno a otro), "
     "el timer lee el nombre del proyecto en la ventana de tu DAW. macOS solo lo deja con el "
     "permiso de Accesibilidad, el mismo de Top Live (se da una sola vez):\n\n"
     "1.  Toca «Abrir Accesibilidad».\n"
-    f"2.  En la lista, activa el interruptor de «{HOST_APP}». Si no aparece, toca + "
-    "y elígelo en Aplicaciones.\n"
+    f"2.  En la lista, activa el interruptor de «{HOST_APP}» (el timer lo acaba de agregar; "
+    "si ya estaba, lo quitó y lo volvió a poner porque el de antes no servía).\n"
     "3.  Vuelve aquí y toca «Probar de nuevo».\n\n"
     "Mientras tanto, el tiempo se suma al proyecto que elijas a mano en el menú.")
 AX_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 
+APP_BUNDLE_ID = "com.aleksandergaux.livetimer"
+
+
+def ax_repair():
+    """Si el timer no tiene el permiso de Accesibilidad, quita su entrada de la lista para que
+    macOS la vuelva a crear. Pasa al actualizar desde una versión firmada de otra forma: el
+    interruptor se ve activado, pero macOS lo guarda para el programa viejo y no lo aplica al
+    nuevo (por más que lo actives una y otra vez). Solo actúa si el permiso NO funciona, así que
+    nunca quita uno que sí sirve."""
+    if SYSTEM != "Darwin" or not FROZEN or mac_ax_trusted() is not False:
+        return False
+    try:
+        r = subprocess.run(["/usr/bin/tccutil", "reset", "Accessibility", APP_BUNDLE_ID],
+                           capture_output=True, timeout=8)
+        ok = r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    print(f"permiso: entrada vieja de Accesibilidad {'quitada' if ok else 'no se pudo quitar'}")
+    return ok
+
+
 def open_accessibility_settings():
     """Abre directo Ajustes del Sistema → Privacidad y seguridad → Accesibilidad."""
     if SYSTEM == "Darwin":
+        ax_repair()                          # entrada vieja que no vale: fuera
         mac_ax_trusted(prompt=True)          # agrega el timer a la lista (y el aviso de macOS)
         try:
             subprocess.Popen(["open", AX_SETTINGS_URL])
@@ -1822,7 +1843,7 @@ class GauxTimer:
         self.sess_v0 = None         # reloj interno al abrir la sesión
         self.sess_breaks = 0.0      # segundos en breaks ya terminados
         self.n_breaks = 0
-        self.brk_c = None           # botón de break (taza): centro
+        self.brk_c = None           # botón de break (BRB): centro
         self._brk_sig = None
         self.brk_parts = {}
         self._brk_mode = None       # cartel sobre el reloj: None | "alerta" | "volver"
@@ -2692,14 +2713,14 @@ class GauxTimer:
             dig_w = 6 * max(f.measure(d) for d in "0123456789") + 2 * (f.measure(":") + 2)
             x_dig = m + 17
             x_pp = x_dig + dig_w + 11
-            x_bk = x_pp + 19
-            W = int(x_bk + 32)
+            x_bk = x_pp + 21
+            W = int(x_bk + 36)
             self._dot(m + 9, cy, 3, 1)
             self.digits = self.draw_digits(x_dig, cy, font, glow=False)
             self.pp_c = (x_pp, cy)
             self.hit.append((x_pp - 9, 0, x_pp + 9, H, "pp"))
             self.brk_c = (x_bk, cy)
-            self.hit.append((x_bk - 9, 0, x_bk + 9, H, "brk"))
+            self.hit.append((x_bk - 10, 0, x_bk + 10, H, "brk"))
             self.draw_pp()
             self.button(W - m - 12, cy, "□", "max", 10, pad=7)
             return W, H, R, m
@@ -2710,7 +2731,7 @@ class GauxTimer:
         x0 = m + 14
         self.title_it = cv.create_text(x0, m + 20, text=self.title_text, anchor="w",
                                        font=self.f_title, fill=T["acento2"])
-        limit = W - m - 106                 # no pisar los botones
+        limit = W - m - 112                 # no pisar los botones
         while cv.bbox(self.title_it)[2] > limit and self.f_title[1] > 9:
             self.f_title = (self.f_title[0], self.f_title[1] - 1, self.f_title[2])
             cv.itemconfig(self.title_it, font=self.f_title)
@@ -2722,8 +2743,8 @@ class GauxTimer:
             self.button(W - m - 42, m + 18, "–", "min", 16)
         self.pp_c = (W - m - 66, m + 20)
         self.hit.append((W - m - 78, m + 8, W - m - 54, m + 32, "pp"))
-        self.brk_c = (W - m - 90, m + 20)
-        self.hit.append((W - m - 102, m + 8, W - m - 78, m + 32, "brk"))
+        self.brk_c = (W - m - 92, m + 20)
+        self.hit.append((W - m - 107, m + 8, W - m - 78, m + 32, "brk"))
         self.draw_pp()
 
         cy = m + 46
@@ -2783,7 +2804,7 @@ class GauxTimer:
         self.pp_c = (cx - 26, y)
         self.hit.append((cx - 38, y - 12, cx - 14, y + 12, "pp"))
         self.brk_c = (cx - 52, y)
-        self.hit.append((cx - 64, y - 12, cx - 39, y + 12, "brk"))
+        self.hit.append((cx - 67, y - 12, cx - 39, y + 12, "brk"))
         self.draw_pp()
         self.button(cx, y - 1, "–", "min", 16)
         self.button(cx + 26, y, "⚙", "cfg", 14)
@@ -2916,14 +2937,14 @@ class GauxTimer:
         return max(0.0, min(1.0, (self.vclock - self.break_start_v) / tot))
 
     def draw_brk(self):
-        """Botón de break (una taza) en todas las vistas. Fuera del break lo inicia; durante
-        el break muestra un anillo con el tiempo que va y, al tocarlo, se vuelve del break."""
+        """Botón de break «BRB» en todas las vistas. Fuera del break lo inicia; durante el
+        break la cápsula se va llenando con el tiempo que va y, al tocarla, se vuelve."""
         cv, T = self.cv, self.T
         if not self.brk_c:
             return
         in_brk = self.manual == "break"
         frac = self.break_frac() if in_brk else 0.0
-        sig = (self.brk_c, self.pp_s, self.hover == "brk", in_brk, int(frac * 180), T["acento2"],
+        sig = (self.brk_c, self.pp_s, self.hover == "brk", in_brk, int(frac * 60), T["acento2"],
                bool(self.counting and self.lvl >= 1), self.lvl == -2)
         if sig == self._brk_sig and cv.find_withtag("btn_brk"):
             return
@@ -2933,40 +2954,59 @@ class GauxTimer:
             self._ccache.pop(it, None)
         cv.delete("btn_brk")
         cx, cy = self.brk_c
-        k = self.pp_s * 1.12                 # la taza, un poco más grande que ⏸ (se ve mejor)
+        k = self.pp_s
         hov = self.hover == "brk"
+        tg = ("btn_brk",)
+        P = self.brk_parts = {}
+        # «BRB» (be right back) en una cápsula, con la letra del tema
+        fam = self.f_label[0] if self.brand else self.f_sans
+        fs = max(5, int(round(9.5 * k)))
+        font = (fam, -fs, "bold")                      # en píxeles: igual en Mac y Windows
+        try:
+            tw = tkfont.Font(family=fam, size=-fs, weight="bold").measure("BRB")
+        except tk.TclError:
+            tw = int(fs * 2.2)
+        w2 = tw / 2 + max(2.0, 3.2 * k)
+        h2 = max(4.5, fs * 0.78)
+        x1, y1, x2, y2 = cx - w2, cy - h2, cx + w2, cy + h2
+        rad = min(h2, 4 * k)
+        # la zona de clic cubre toda la cápsula (en tamaños chicos la letra no baja de 5 px)
+        # sin meterse en la zona de los botones vecinos
+        for i, hb in enumerate(self.hit):
+            if hb[4] != "brk":
+                continue
+            nx1, ny1 = min(hb[0], x1 - 1), min(hb[1], y1 - 1)
+            nx2, ny2 = max(hb[2], x2 + 1), max(hb[3], y2 + 1)
+            for ox1, oy1, ox2, oy2, n in self.hit:
+                if n == "brk" or ox2 <= nx1 or ox1 >= nx2 or oy2 <= ny1 or oy1 >= ny2:
+                    continue                            # no se tocan
+                if ox1 >= hb[2]:                        # vecino a la derecha
+                    nx2 = min(nx2, ox1)
+                elif ox2 <= hb[0]:                      # a la izquierda
+                    nx1 = max(nx1, ox2)
+                elif oy1 >= hb[3]:                      # abajo (vertical mini)
+                    ny2 = min(ny2, oy1)
+                elif oy2 <= hb[1]:                      # arriba
+                    ny1 = max(ny1, oy2)
+            self.hit[i] = (nx1, ny1, nx2, ny2, "brk")
+        lw = max(1.0, 1.2 * k)
         if in_brk:
             col = "#FFFFFF" if hov else T["acento2"]
+            # el break se va llenando de izquierda a derecha; lleno = listo para volver
+            P["caja"] = rrect(cv, x1, y1, x2, y2, rad, fill=mix(col, T["bg"], 0.78),
+                              outline=col, width=lw, tags=tg)
+            if frac > 0:
+                fx = x1 + (x2 - x1) * frac
+                P["relleno"] = rrect(cv, x1, y1, max(x1 + 2 * rad, fx), y2, rad, fill=col,
+                                     outline="", tags=tg)
+            P["texto"] = cv.create_text(cx, cy, text="BRB", font=font, tags=tg, fill="#FFFFFF")
         else:
             col = T["acento2"] if hov else T["dim"]
-        tg = ("btn_brk",)
-        r = 8.6 * k
-        lw = max(1.0, 1.4 * k)
-        P = self.brk_parts = {}
-        # anillo: halo para avisar (oculto si no hace falta) y progreso del break
-        P["halo"] = cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline="",
-                                   width=max(1.0, 1.6 * k), tags=tg)
-        if in_brk:
-            P["pista"] = cv.create_oval(cx - r, cy - r, cx + r, cy + r,
-                                        outline=mix(T["acento2"], T["bg"], 0.7),
-                                        width=max(1.0, 1.6 * k), tags=tg)
-            if frac > 0:
-                P["arco"] = cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=90,
-                                          extent=-359.9 * frac, style="arc",
-                                          outline=col, width=max(1.2, 2.2 * k), tags=tg)
-        # taza
-        P["taza"] = cv.create_polygon(cx - 4.6 * k, cy - 1.6 * k, cx + 3.0 * k, cy - 1.6 * k,
-                                      cx + 2.2 * k, cy + 5.2 * k, cx - 3.8 * k, cy + 5.2 * k,
-                                      fill=col, outline="", tags=tg)
-        P["asa"] = cv.create_line(cx + 2.8 * k, cy - 0.2 * k, cx + 5.4 * k, cy - 0.2 * k,
-                                  cx + 5.4 * k, cy + 2.2 * k, cx + 2.4 * k, cy + 3.4 * k,
-                                  fill=col, width=lw, tags=tg)
-        P["vapor"] = [cv.create_line(x, cy - 3.6 * k, x + 0.9 * k, cy - 5.2 * k, x, cy - 6.8 * k,
-                                     fill=col, width=lw, smooth=True, tags=tg)
-                      for x in (cx - 2.4 * k, cx + 0.4 * k)]
+            P["caja"] = rrect(cv, x1, y1, x2, y2, rad, fill="", outline=col, width=lw, tags=tg)
+            P["texto"] = cv.create_text(cx, cy, text="BRB", font=font, fill=col, tags=tg)
 
     def _anim_brk(self, p):
-        """El botón de break late cuando toca descansar y cuando el break ya terminó."""
+        """El botón BRB late cuando toca descansar y cuando el break ya terminó."""
         P = self.brk_parts
         if not P or self.hover == "brk":
             return
@@ -2981,13 +3021,11 @@ class GauxTimer:
         else:
             return
         col = mix(base, T["bg"], 0.6 * (1 - p))        # late en brillo (vale para cualquier color)
-        for key in ("taza",):
-            self._ic(P[key], fill=col)
-        for it in [P["asa"]] + P["vapor"]:
-            self._ic(it, fill=col)
-        if "arco" in P:
-            self._ic(P["arco"], outline=col)
-        self._ic(P["halo"], outline=mix(base, T["bg"], 0.15 + 0.6 * (1 - p)))
+        self._ic(P["caja"], outline=col)
+        if "relleno" in P:
+            self._ic(P["relleno"], fill=col)
+        else:
+            self._ic(P["texto"], fill=col)
 
     def _fit_goal_label(self, b):
         """El nombre de la meta usa todo el espacio que le deja el valor de la derecha."""
@@ -4002,6 +4040,9 @@ class GauxTimer:
         was = self.title_seen
         self.title_seen = bool(t)
         if was != self.title_seen:
+            if FROZEN:
+                print(f"título del DAW: {'se lee' if t else 'no se puede leer'} "
+                      f"(accesibilidad={mac_ax_trusted() if SYSTEM == 'Darwin' else '-'})")
             self.refresh_text()
         if not t:
             self._title_miss = getattr(self, "_title_miss", 0) + 1
@@ -4301,7 +4342,7 @@ class GauxTimer:
         sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
         w.geometry(f"+{(sw - w.winfo_reqwidth()) // 2}+{(sh - w.winfo_reqheight()) // 3}")
 
-    def permission_help(self, motivo="top"):
+    def permission_help(self, motivo="top", again=False):
         """Guía para dar el permiso de Accesibilidad (Top Live y detectar el proyecto), con
         botón que abre directo la lista correcta en Ajustes del Sistema y otro para reintentar."""
         old = getattr(self, "_perm_win", None)
@@ -4317,6 +4358,11 @@ class GauxTimer:
         tk.Label(w, text=head, font=(self.f_title[0], self.f_title[1] + 2, "bold"),
                  fg=T["acento2"], bg=T["bg"]).pack(anchor="w", padx=20, pady=(14, 0))
         txt = PERMISO_MAC if motivo == "top" else PERMISO_PROYECTOS
+        if again:
+            txt = ("macOS todavía no le da el permiso al timer.\n\n"
+                   f"Toca «Abrir Accesibilidad» y revisa que «{HOST_APP}» esté activado. Si ya "
+                   "lo está, toca «Reiniciar el timer»: a veces macOS solo lo aplica al volver "
+                   "a abrirlo.")
         tk.Label(w, text=txt, font=(self.f_sans, 11), fg=T["texto"], bg=T["bg"],
                  justify="left", wraplength=460).pack(padx=20, pady=(6, 10), anchor="w")
         row = tk.Frame(w, bg=T["bg"])
@@ -4333,6 +4379,9 @@ class GauxTimer:
 
         def retry():
             w.destroy()
+            if SYSTEM == "Darwin" and mac_ax_trusted() is False:
+                self.root.after(200, lambda: self.permission_help(motivo, again=True))
+                return
             if motivo == "top":
                 self.root.after(200, self.toggle_top_mode)
             else:
@@ -4341,11 +4390,24 @@ class GauxTimer:
                     self.root.after(300, lambda: self.permission_help("proyectos"))
 
         btn("Probar de nuevo", retry)
+        if again:
+            btn("Reiniciar el timer", self.relaunch)
         btn("Abrir Accesibilidad", open_accessibility_settings, main=True)
         btn("Cerrar", w.destroy).pack_configure(side="left", padx=0)
         w.update_idletasks()
         sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
         w.geometry(f"+{(sw - w.winfo_reqwidth()) // 2}+{(sh - w.winfo_reqheight()) // 3}")
+
+    def relaunch(self):
+        """Cierra el timer y lo vuelve a abrir (guardando todo)."""
+        if SYSTEM == "Darwin" and FROZEN:
+            app = os.path.abspath(os.path.join(os.path.dirname(sys.executable), "..", ".."))
+            try:
+                subprocess.Popen(["/bin/sh", "-c", f'sleep 2; open -n "{app}"'],
+                                 start_new_session=True)
+            except OSError:
+                return
+        self.quit()
 
     # ---- modo Top Live Performance ------------------------------------------
     def toggle_top_mode(self):
@@ -5707,8 +5769,8 @@ class Ajustes(tk.Toplevel):
         r = self.line(self.auto_box, "Avisarme si en el día paso de")
         self.max_step = self.stepper(r, int(a["max_diario_h"] or 0), 1, 0, 16,
                                      lambda v: "Nunca" if v == 0 else f"{v} h", width=8)
-        self.note(self.auto_box, "El break empieza solo cuando tocas la taza del timer y "
-                                 "termina cuando la tocas otra vez (Volver): no vuelve solo. "
+        self.note(self.auto_box, "El break empieza solo cuando tocas BRB en el timer y "
+                                 "termina cuando lo tocas otra vez (Volver): no vuelve solo. "
                                  "Si te alejas del DAW el tiempo del descanso, la racha vuelve "
                                  "a cero y se anota como ausencia.", pady=(8, 0))
         # aviso de bienestar (modo normal)
@@ -6272,7 +6334,8 @@ def _setup_log():
           f"{platform.platform()} · pid {os.getpid()}")
     if SYSTEM == "Darwin":
         print(f"nativo: objc={_OBJC_OK} pantallas={_SCREENS_OK} "
-              f"ax={globals().get('_AX_OK')} ct={globals().get('_CT_OK')}")
+              f"ax={globals().get('_AX_OK')} ct={globals().get('_CT_OK')} "
+              f"permiso_accesibilidad={mac_ax_trusted()}")
 
     def hook(t, v, tb):
         traceback.print_exception(t, v, tb)
